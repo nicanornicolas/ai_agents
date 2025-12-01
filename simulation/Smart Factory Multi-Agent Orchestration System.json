@@ -1,0 +1,1589 @@
+{
+  "name": "Smart Factory Multi-Agent Orchestration System",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes"
+            }
+          ]
+        }
+      },
+      "id": "9760769e-915b-43c0-811f-4c2465f3cbd4",
+      "name": "Sentinel - Trend Trigger (Every 5 min)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "id-1",
+              "name": "iotApiUrl",
+              "value": "<__PLACEHOLDER_VALUE__IoT Telemetry API URL__>",
+              "type": "string"
+            },
+            {
+              "id": "id-2",
+              "name": "orchestratorWebhookUrl",
+              "value": "<__PLACEHOLDER_VALUE__Orchestrator Webhook URL__>",
+              "type": "string"
+            },
+            {
+              "id": "id-3",
+              "name": "plcGatewayUrl",
+              "value": "<__PLACEHOLDER_VALUE__PLC Gateway API URL__>",
+              "type": "string"
+            },
+            {
+              "id": "id-4",
+              "name": "erpApiUrl",
+              "value": "<__PLACEHOLDER_VALUE__ERP/HR API URL__>",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "c6feeba5-e1a1-4cb1-892b-e86919f653b8",
+      "name": "Workflow Configuration",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        224,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Workflow Configuration').first().json.iotApiUrl }}",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "hours",
+              "value": "6"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a6d1e992-5bcb-4b89-beb5-40d84b6eb33a",
+      "name": "Pull IoT Telemetry",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        448,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Normalize sensor data from IoT telemetry\nconst items = $input.all();\n\n// Extract and normalize sensor fields\nconst normalizedData = items.map(item => {\n  const data = item.json;\n  \n  return {\n    json: {\n      deviceId: data.deviceId || data.device_id || 'unknown',\n      timestamp: data.timestamp || new Date().toISOString(),\n      temperature: parseFloat(data.temperature || data.temp || 0),\n      vibration: parseFloat(data.vibration || data.vib || 0),\n      rpm: parseFloat(data.rpm || data.RPM || 0),\n      raw: data\n    }\n  };\n});\n\n// Calculate averages\nconst avgTemp = normalizedData.reduce((sum, item) => sum + item.json.temperature, 0) / normalizedData.length;\nconst avgVibration = normalizedData.reduce((sum, item) => sum + item.json.vibration, 0) / normalizedData.length;\nconst avgRpm = normalizedData.reduce((sum, item) => sum + item.json.rpm, 0) / normalizedData.length;\n\n// Add summary item with averages\nnormalizedData.push({\n  json: {\n    type: 'summary',\n    timestamp: new Date().toISOString(),\n    averages: {\n      temperature: avgTemp,\n      vibration: avgVibration,\n      rpm: avgRpm\n    },\n    totalReadings: normalizedData.length\n  }\n});\n\nreturn normalizedData;"
+      },
+      "id": "96a1ac7e-d3d6-4001-93d1-3078ae6efbb5",
+      "name": "Normalize Sensor Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "responses": {
+          "values": [
+            {
+              "content": "=Sensor data from the past 6 hours:\nTemperature: {{ $json.avgTemperature }}°C\nVibration: {{ $json.avgVibration }}\nRPM: {{ $json.avgRPM }}\n\nAnalyze this data and provide failure probability."
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {
+          "instructions": "You are a senior predictive maintenance engineer.\n\nAnalyze the past 6 hours of vibration + temperature data.\nPredict failure probability (0-100%).\nRecommend maintenance actions.\n\nReturn JSON format:\n{\n  \"failureProbability\": <number>,\n  \"reason\": \"<explanation>\",\n  \"recommendedAction\": \"<action>\"\n}"
+        }
+      },
+      "id": "836f80bc-d102-41e8-b363-e605ac9e8220",
+      "name": "Predict Failure Probability",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2,
+      "position": [
+        896,
+        96
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "XTW32wRcnHSnXgh4",
+          "name": "n8n free OpenAI API credits"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "id-1",
+              "leftValue": "={{ $json.failureProbability }}",
+              "rightValue": "65",
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "dcbe03bd-66b2-44cf-aca1-3bf5645c1ada",
+      "name": "Check Failure Probability > 65%",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1248,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "#maintenance-team"
+        },
+        "text": "=🚨 HIGH MAINTENANCE RISK DETECTED\n\nFailure Probability: {{ $json.failureProbability }}%\nReason: {{ $json.reason }}\nRecommended Action: {{ $json.recommendedAction }}",
+        "otherOptions": {}
+      },
+      "id": "1597e582-7442-4426-ba56-8ff7f463f1ab",
+      "name": "Alert Maintenance Team (High Risk)",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        1472,
+        0
+      ],
+      "webhookId": "665b0c31-e3b2-4ce6-8c4b-d7d856f294aa"
+    },
+    {
+      "parameters": {
+        "project": {
+          "__rl": true,
+          "mode": "id",
+          "value": "<__PLACEHOLDER_VALUE__Jira Project Key__>"
+        },
+        "issueType": {
+          "__rl": true,
+          "mode": "id",
+          "value": "Task"
+        },
+        "summary": "=Predictive Maintenance Alert - {{ $json.failureProbability }}% Failure Risk",
+        "additionalFields": {
+          "description": "=Failure Probability: {{ $json.failureProbability }}%\nReason: {{ $json.reason }}\nRecommended Action: {{ $json.recommendedAction }}",
+          "priority": {
+            "__rl": true,
+            "mode": "id",
+            "value": "High"
+          }
+        }
+      },
+      "id": "b8b2376d-7cca-467e-9d93-2bc222b3165c",
+      "name": "Create Maintenance Ticket",
+      "type": "n8n-nodes-base.jira",
+      "typeVersion": 1,
+      "position": [
+        1696,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Workflow Configuration').first().json.orchestratorWebhookUrl }}",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "event_type",
+              "value": "maintenance_risk"
+            },
+            {
+              "name": "payload",
+              "value": "={{ $json }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "67b38bd3-fce0-44fa-a541-eaa87aec2b01",
+      "name": "Forward to Orchestrator (Maintenance Risk)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        1920,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "<__PLACEHOLDER_VALUE__Google Sheets Document ID for Trend History__>"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "TrendHistory"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $json.timestamp }}",
+            "avgTemperature": "={{ $json.avgTemperature }}",
+            "avgVibration": "={{ $json.avgVibration }}",
+            "avgRPM": "={{ $json.avgRPM }}",
+            "failureProbability": "={{ $json.failureProbability }}",
+            "reason": "={{ $json.reason }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "4ec12c71-68e1-4a61-825e-8fb94b0abbb8",
+      "name": "Log Trend History (Low Risk)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1472,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "iot-anomaly",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "41dead94-f327-4bdc-b298-0474c85d9e1b",
+      "name": "Sentinel - IoT Anomaly Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        512
+      ],
+      "webhookId": "94a3a098-26a8-4b9a-a323-301212a4931a"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "responses": {
+          "values": [
+            {
+              "content": "=Machine ID: {{ $json.body.machine_id }}\nVibration Level: {{ $json.body.vibration_level }}\nTemperature: {{ $json.body.temp }}°C"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {
+          "instructions": "You are a maintenance engineer.\n\nIf vibration > 8.0 AND temp > 100°C → classify as CRITICAL.\nOtherwise classify as NORMAL.\n\nReturn JSON:\n{\n  \"status\": \"CRITICAL\" or \"NORMAL\",\n  \"reason\": \"<explanation>\",\n  \"recommended_action\": \"<action>\"\n}"
+        }
+      },
+      "id": "36ce6084-26dc-40f1-bf77-726fcf40a53f",
+      "name": "Classify Anomaly (CRITICAL/NORMAL)",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2,
+      "position": [
+        224,
+        512
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "XTW32wRcnHSnXgh4",
+          "name": "n8n free OpenAI API credits"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.status }}",
+                    "rightValue": "CRITICAL",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "CRITICAL"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.status }}",
+                    "rightValue": "NORMAL",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "NORMAL"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "06826317-4583-4fc0-a681-99d9d8d05d8d",
+      "name": "Route by Status",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.3,
+      "position": [
+        576,
+        512
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "#maintenance-team"
+        },
+        "text": "=🔴 CRITICAL MACHINE ALERT\n\nMachine: {{ $json.machine_id }}\nVibration: {{ $json.vibration_level }}\nTemp: {{ $json.temp }}°C\nReason: {{ $json.reason }}\nAction: {{ $json.recommended_action }}",
+        "otherOptions": {}
+      },
+      "id": "39ea188b-66f7-48e7-a468-69bb5547b6e5",
+      "name": "Alert Maintenance Team (Critical)",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        800,
+        608
+      ],
+      "webhookId": "bdd61503-f706-4157-9dce-e38ca9efa299"
+    },
+    {
+      "parameters": {
+        "project": {
+          "__rl": true,
+          "mode": "id",
+          "value": "<__PLACEHOLDER_VALUE__Jira Project Key__>"
+        },
+        "issueType": {
+          "__rl": true,
+          "mode": "id",
+          "value": "Bug"
+        },
+        "summary": "=CRITICAL: Machine {{ $json.machine_id }} Alert",
+        "additionalFields": {
+          "description": "=Machine: {{ $json.machine_id }}\nVibration: {{ $json.vibration_level }}\nTemp: {{ $json.temp }}°C\nReason: {{ $json.reason }}\nRecommended Action: {{ $json.recommended_action }}",
+          "priority": {
+            "__rl": true,
+            "mode": "id",
+            "value": "Highest"
+          }
+        }
+      },
+      "id": "e1b9adfb-1f00-4e8f-b29c-367972c1b280",
+      "name": "Create Critical Ticket",
+      "type": "n8n-nodes-base.jira",
+      "typeVersion": 1,
+      "position": [
+        1024,
+        608
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Workflow Configuration').first().json.orchestratorWebhookUrl }}",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "event_type",
+              "value": "critical_machine_alert"
+            },
+            {
+              "name": "payload",
+              "value": "={{ $json }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "ba51e7aa-54f1-412c-beb4-9c3585689567",
+      "name": "Forward to Orchestrator (Critical Alert)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        1248,
+        608
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "<__PLACEHOLDER_VALUE__Google Sheets Document ID for Anomaly Log__>"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "AnomalyLog"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $json.timestamp }}",
+            "machine_id": "={{ $json.machine_id }}",
+            "vibration_level": "={{ $json.vibration_level }}",
+            "temp": "={{ $json.temp }}",
+            "status": "={{ $json.status }}",
+            "reason": "={{ $json.reason }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "c37b7462-9192-4ad2-8194-f57ff0a6f01f",
+      "name": "Log Anomaly (Normal)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        800,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "defect-detection",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "1c8083e0-8fd6-4938-985d-37fd6abe8471",
+      "name": "Eagle Eye - Defect Detection Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        1024
+      ],
+      "webhookId": "2e349e40-9395-4510-9056-f295a6951e29"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "id-1",
+              "leftValue": "={{ $json.body.defect_detected }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "67d74b5a-b42f-432d-99b9-287d95c3d9ed",
+      "name": "Check Defect Detected",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        224,
+        1024
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "responses": {
+          "values": [
+            {
+              "content": "=Defect Type: {{ $json.body.defect_type }}\nAlignment Deviation: {{ $json.body.alignment_deviation }}\nTimestamp: {{ $json.body.timestamp }}"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {
+          "instructions": "Given the defect pattern and last 20 similar events, infer the likely mechanical cause.\n\nRecommend calibration parameters.\n\nReturn JSON:\n{\n  \"rootCause\": \"<cause>\",\n  \"calibrationRecommendation\": \"<parameters>\",\n  \"patternCount\": <number>\n}"
+        }
+      },
+      "id": "de089f3d-11af-4c42-b2ab-ade5570f5a8a",
+      "name": "Root Cause Analysis",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2,
+      "position": [
+        448,
+        1024
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "XTW32wRcnHSnXgh4",
+          "name": "n8n free OpenAI API credits"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "id-1",
+              "leftValue": "={{ $json.patternCount }}",
+              "rightValue": "3",
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "9a297da1-79d1-45d8-b444-cf5052083ef6",
+      "name": "Check Pattern Repeated > 3 Times",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        800,
+        928
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Workflow Configuration').first().json.plcGatewayUrl }}",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "calibration",
+              "value": "={{ $('Root Cause Analysis').first().json.calibrationRecommendation }}"
+            },
+            {
+              "name": "defectType",
+              "value": "={{ $('Check Defect Detected').first().json.defectType }}"
+            },
+            {
+              "name": "timestamp",
+              "value": "={{ $now.toISO() }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e90e5e29-d079-42ca-b2b9-84ccfa79a516",
+      "name": "Send Calibration to PLC Gateway",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        1024,
+        832
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Workflow Configuration').first().json.orchestratorWebhookUrl }}",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "event_type",
+              "value": "defect_pattern"
+            },
+            {
+              "name": "payload",
+              "value": "={{ $json }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "0a2e5f14-a561-4c0e-a535-780dd2b976cb",
+      "name": "Forward to Orchestrator (Defect Pattern)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        1248,
+        832
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "<__PLACEHOLDER_VALUE__Google Sheets Document ID for Defect History__>"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "DefectHistory"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $json.timestamp }}",
+            "defect_type": "={{ $json.defect_type }}",
+            "alignment_deviation": "={{ $json.alignment_deviation }}",
+            "rootCause": "={{ $json.rootCause }}",
+            "calibrationRecommendation": "={{ $json.calibrationRecommendation }}",
+            "patternCount": "={{ $json.patternCount }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "d46e24ee-952e-42ac-88d8-a5bef4efa114",
+      "name": "Log Defect History",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "#qc-team"
+        },
+        "text": "=⚠️ DEFECT DETECTED\n\nDefect Type: {{ $json.defect_type }}\nAlignment Deviation: {{ $json.alignment_deviation }}\nRoot Cause: {{ $json.rootCause }}\nCalibration Recommendation: {{ $json.calibrationRecommendation }}\nPattern Count: {{ $json.patternCount }}",
+        "otherOptions": {}
+      },
+      "id": "26e401c4-c746-40a7-a686-6f4615b101f9",
+      "name": "Alert QC Team",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        800,
+        1120
+      ],
+      "webhookId": "3ddebde9-c24b-4ce3-8197-1cb0d8de419a"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 23
+            }
+          ]
+        }
+      },
+      "id": "6cdba789-82d0-4a57-afb9-afddec327965",
+      "name": "Scheduler - Daily Shift Optimization (23:00)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        1344
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Workflow Configuration').first().json.erpApiUrl }}",
+        "options": {}
+      },
+      "id": "ea49f49d-5c40-4eac-a7bf-707d43bfff39",
+      "name": "Pull ERP/HR Data",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        224,
+        1344
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "responses": {
+          "values": [
+            {
+              "content": "=Worker data:\n{{ JSON.stringify($json) }}"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {
+          "instructions": "Optimize tomorrow's shift schedule.\n\nConstraints:\n- Minimize overtime\n- Match skill requirements\n- Pair juniors with seniors\n\nOutput JSON only with optimized schedule."
+        }
+      },
+      "id": "1e9aa7b1-1b85-455f-b5fd-0364d07534ba",
+      "name": "Optimize Shift Schedule",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2,
+      "position": [
+        448,
+        1344
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "XTW32wRcnHSnXgh4",
+          "name": "n8n free OpenAI API credits"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Workflow Configuration').first().json.erpApiUrl }}/schedule",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "schedule",
+              "value": "={{ $('Optimize Shift Schedule').first().json }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "150ada40-ebf4-4afd-bf64-82d25264ef6b",
+      "name": "Update Schedule in ERP",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        800,
+        1344
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "#shifts"
+        },
+        "text": "=📅 TOMORROW'S SHIFT SCHEDULE\n\n{{ JSON.stringify($json.schedule, null, 2) }}",
+        "otherOptions": {}
+      },
+      "id": "472f4664-2669-41a1-9dba-67a1dd7b3c0a",
+      "name": "Post Tomorrow's Shifts",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        1024,
+        1344
+      ],
+      "webhookId": "e13b1356-7a3d-4750-8c3d-493e054b35e9"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "worker-query",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "0de15e44-b4c6-4944-852c-a20f401978a6",
+      "name": "Scheduler - Worker Query Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        1568
+      ],
+      "webhookId": "282c307d-06cf-4cf4-8483-c3de40373cfd"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "responses": {
+          "values": [
+            {
+              "content": "=Worker query: {{ $json.body.query }}"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {
+          "instructions": "Use troubleshooting KB to answer this worker query.\n\nGive clear step-by-step instructions.\n\nBe concise and practical."
+        }
+      },
+      "id": "865e7ce4-cf94-4f48-9c1d-a04d96bd14ee",
+      "name": "Knowledge Base Retrieval",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2,
+      "position": [
+        224,
+        1568
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "XTW32wRcnHSnXgh4",
+          "name": "n8n free OpenAI API credits"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.message }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "5e4dd9a0-60a2-4321-90b6-6ed6de253f69",
+      "name": "Respond to Worker",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        576,
+        1568
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "orchestrator",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "03f1ae19-35db-4635-be54-944feac9554e",
+      "name": "Orchestrator - Event Router Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        2080
+      ],
+      "webhookId": "dc90e091-5b63-47a1-be59-d9e959ed1128"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.body.event_type }}",
+                    "rightValue": "maintenance_risk",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "maintenance_risk"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.body.event_type }}",
+                    "rightValue": "critical_machine_alert",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "critical_machine_alert"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.body.event_type }}",
+                    "rightValue": "defect_pattern",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "defect_pattern"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.body.event_type }}",
+                    "rightValue": "worker_query",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "worker_query"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "0f426cf8-5488-48d4-83a6-8dcbecafe3ed",
+      "name": "Route by Event Type",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.3,
+      "position": [
+        224,
+        2048
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "#scheduler"
+        },
+        "text": "=📋 MAINTENANCE RISK - Adjust Shifts\n\n{{ JSON.stringify($json.body.payload, null, 2) }}",
+        "otherOptions": {}
+      },
+      "id": "45fdb296-6926-4112-b31a-26f64d8c3b95",
+      "name": "Notify Scheduler (Maintenance Risk)",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        448,
+        2368
+      ],
+      "webhookId": "af104e74-3364-4351-be70-d8d46922ddae"
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "#cross-team-alerts"
+        },
+        "text": "=🚨 HIGH PRIORITY CROSS-TEAM ALERT\n\n{{ JSON.stringify($json.body.payload, null, 2) }}",
+        "otherOptions": {}
+      },
+      "id": "c230fc88-7e05-4163-85a4-cf74c94da375",
+      "name": "Cross-Team Alert (Critical Machine)",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        448,
+        1792
+      ],
+      "webhookId": "66527a9f-4bf5-471e-ae4c-148ff540fe8b"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Safety Logic: Evaluate calibration delta and safety impact\n// If calibrationDelta > 5% or affects operator safety, require human approval\n// Otherwise, auto-apply calibration\n\nconst items = $input.all();\nconst results = [];\n\nfor (const item of items) {\n  const calibrationDelta = item.json.calibrationDelta || 0;\n  const affectsOperatorSafety = item.json.affectsOperatorSafety || false;\n  \n  let action = 'auto_apply';\n  let reason = 'Calibration delta is within safe limits';\n  \n  // Check if calibration delta exceeds 5%\n  if (calibrationDelta > 5) {\n    action = 'require_human';\n    reason = `Calibration delta (${calibrationDelta}%) exceeds 5% threshold`;\n  }\n  \n  // Check if it affects operator safety\n  if (affectsOperatorSafety) {\n    action = 'require_human';\n    reason = 'Calibration affects operator safety';\n  }\n  \n  results.push({\n    json: {\n      ...item.json,\n      action: action,\n      reason: reason,\n      evaluatedAt: new Date().toISOString()\n    }\n  });\n}\n\nreturn results;"
+      },
+      "id": "b2be7a8b-ce18-49e4-a17b-0a51e49ddc25",
+      "name": "Safety Logic (Defect Pattern)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        1984
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "id-1",
+              "leftValue": "={{ $json.action }}",
+              "rightValue": "require_human",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "54869e37-e0d0-47b9-aea9-aba750248e14",
+      "name": "Check Safety Approval Required",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        672,
+        1984
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "#engineering"
+        },
+        "text": "=⚠️ HUMAN APPROVAL REQUIRED\n\nCalibration change exceeds safety threshold.\n\n{{ JSON.stringify($json, null, 2) }}\n\nPlease review and approve manually.",
+        "otherOptions": {}
+      },
+      "id": "0a2f6a7e-2331-4c6a-832e-0e784cc0bd83",
+      "name": "Request Human Approval",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        896,
+        1888
+      ],
+      "webhookId": "b43e8be8-68d2-4a6c-afd4-4a10f74df5b7"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Workflow Configuration').first().json.plcGatewayUrl }}/auto-apply",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "calibrationData",
+              "value": "={{ $json.calibrationData }}"
+            },
+            {
+              "name": "approved",
+              "value": "true"
+            },
+            {
+              "name": "timestamp",
+              "value": "={{ $now.toISO() }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "3f9f7503-5677-4a29-8a8e-c65e518a310f",
+      "name": "Auto-Apply Calibration to PLC",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        896,
+        2080
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "<__PLACEHOLDER_VALUE__Google Sheets Document ID for Orchestrated Events__>"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "OrchestratedEvents"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $json.timestamp }}",
+            "event_type": "={{ $json.event_type }}",
+            "payload": "={{ $json.payload }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "4f33d2fa-d3e5-4f31-8522-2ff66fdea52d",
+      "name": "Store Orchestrated Events",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        448,
+        2176
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Sentinel - Trend Trigger (Every 5 min)": {
+      "main": [
+        [
+          {
+            "node": "Workflow Configuration",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Workflow Configuration": {
+      "main": [
+        [
+          {
+            "node": "Pull IoT Telemetry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pull IoT Telemetry": {
+      "main": [
+        [
+          {
+            "node": "Normalize Sensor Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Sensor Payload": {
+      "main": [
+        [
+          {
+            "node": "Predict Failure Probability",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Predict Failure Probability": {
+      "main": [
+        [
+          {
+            "node": "Check Failure Probability > 65%",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Failure Probability > 65%": {
+      "main": [
+        [
+          {
+            "node": "Alert Maintenance Team (High Risk)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Trend History (Low Risk)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert Maintenance Team (High Risk)": {
+      "main": [
+        [
+          {
+            "node": "Create Maintenance Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Maintenance Ticket": {
+      "main": [
+        [
+          {
+            "node": "Forward to Orchestrator (Maintenance Risk)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sentinel - IoT Anomaly Webhook": {
+      "main": [
+        [
+          {
+            "node": "Classify Anomaly (CRITICAL/NORMAL)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify Anomaly (CRITICAL/NORMAL)": {
+      "main": [
+        [
+          {
+            "node": "Route by Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by Status": {
+      "main": [
+        [
+          {
+            "node": "Alert Maintenance Team (Critical)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Anomaly (Normal)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert Maintenance Team (Critical)": {
+      "main": [
+        [
+          {
+            "node": "Create Critical Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Critical Ticket": {
+      "main": [
+        [
+          {
+            "node": "Forward to Orchestrator (Critical Alert)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Eagle Eye - Defect Detection Webhook": {
+      "main": [
+        [
+          {
+            "node": "Check Defect Detected",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Defect Detected": {
+      "main": [
+        [
+          {
+            "node": "Root Cause Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Root Cause Analysis": {
+      "main": [
+        [
+          {
+            "node": "Check Pattern Repeated > 3 Times",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Alert QC Team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Pattern Repeated > 3 Times": {
+      "main": [
+        [
+          {
+            "node": "Send Calibration to PLC Gateway",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Defect History",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Calibration to PLC Gateway": {
+      "main": [
+        [
+          {
+            "node": "Forward to Orchestrator (Defect Pattern)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scheduler - Daily Shift Optimization (23:00)": {
+      "main": [
+        [
+          {
+            "node": "Pull ERP/HR Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pull ERP/HR Data": {
+      "main": [
+        [
+          {
+            "node": "Optimize Shift Schedule",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Optimize Shift Schedule": {
+      "main": [
+        [
+          {
+            "node": "Update Schedule in ERP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Schedule in ERP": {
+      "main": [
+        [
+          {
+            "node": "Post Tomorrow's Shifts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scheduler - Worker Query Webhook": {
+      "main": [
+        [
+          {
+            "node": "Knowledge Base Retrieval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Knowledge Base Retrieval": {
+      "main": [
+        [
+          {
+            "node": "Respond to Worker",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Orchestrator - Event Router Webhook": {
+      "main": [
+        [
+          {
+            "node": "Route by Event Type",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by Event Type": {
+      "main": [
+        [
+          {
+            "node": "Notify Scheduler (Maintenance Risk)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Cross-Team Alert (Critical Machine)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Safety Logic (Defect Pattern)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Store Orchestrated Events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Safety Logic (Defect Pattern)": {
+      "main": [
+        [
+          {
+            "node": "Check Safety Approval Required",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Safety Approval Required": {
+      "main": [
+        [
+          {
+            "node": "Request Human Approval",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Auto-Apply Calibration to PLC",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "c4d59031-a8ad-4277-a3e0-ade5e03a82bb",
+  "meta": {
+    "instanceId": "4a86319f72843e344abb18a65459bae3c2ec9c06fe7b62a9d6fe51fc446b1389"
+  },
+  "id": "Qr9V93swTi0cgUCn",
+  "tags": []
+}
